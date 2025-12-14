@@ -109,6 +109,7 @@ body.theme-switching *:not(.switch):not(.switch *):not(.slider):not(.switch-indi
 
 header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 20px;
@@ -119,12 +120,17 @@ header {
   border-radius: 16px;
   box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
   border: var(--glass-border);
+  gap: 10px;
 }
 
 h1 {
   color: var(--highlight-color);
-  font-size: 1.4rem;
+  font-family: 'Borel', cursive;
+  font-size: 1.6rem;
   text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+  font-weight: 400;
+  line-height: 1;
+  padding-top: 0.35em;
 }
 
 h2 {
@@ -137,6 +143,7 @@ h2 {
 
 .header-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 15px;
 }
@@ -166,9 +173,8 @@ h2 {
 .theme-switch-wrapper {
   display: flex;
   align-items: center;
-  gap: 8px;
   background: var(--switch-wrapper-bg);
-  padding: 5px 10px;
+  padding: 5px 8px;
   border-radius: 20px;
   border: 1px solid var(--switch-wrapper-border);
 }
@@ -181,6 +187,7 @@ h2 {
 /* Bookmark action buttons */
 .bookmark-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -195,6 +202,18 @@ h2 {
   transition: all 0.2s;
   box-shadow: 3px 3px 6px rgba(0,0,0,0.2), -1px -1px 3px rgba(255,255,255,0.1);
   font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-button {
+  padding: 10px;
+  border-radius: 10px;
+}
+
+.icon-button svg {
+  display: block;
 }
 
 .action-button:hover {
