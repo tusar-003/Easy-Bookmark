@@ -1,27 +1,4 @@
-import { extractDomain, loadFavicon } from './api.js';
-
-const MONOGRAM_COLORS = [
-  '#2563eb', '#7c3aed', '#db2777', '#dc2626', '#ea580c',
-  '#059669', '#0891b2', '#4f46e5', '#65a30d', '#9333ea',
-];
-
-function getMonogramColor(seed) {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  }
-  return MONOGRAM_COLORS[hash % MONOGRAM_COLORS.length];
-}
-
-function createMonogram(title, url) {
-  const domain = extractDomain(url);
-  const charMatch = (title || domain).match(/[a-zA-Z0-9]/);
-  const badge = document.createElement('div');
-  badge.className = 'tile-monogram';
-  badge.style.backgroundColor = getMonogramColor(domain);
-  badge.textContent = charMatch ? charMatch[0].toUpperCase() : '?';
-  return badge;
-}
+import { loadFavicon } from './api.js';
 
 /**
  * Creates shared UI helpers for toasts, modals, context menus, and favicons.
@@ -125,11 +102,7 @@ export function createUi({ el, state }) {
     const img = document.createElement('img');
     img.className = imgClass;
     img.alt = title;
-    loadFavicon(img, url, () => {
-      if (img.parentElement) {
-        img.replaceWith(createMonogram(title, url));
-      }
-    });
+    loadFavicon(img, url);
     return img;
   }
 

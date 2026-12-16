@@ -1,3 +1,4 @@
+const DEFAULT_FAVICON_URL = 'icons/default-favicon.svg';
 const failedUrls = new Set();
 
 function promisify(fn, ...args) {
@@ -40,49 +41,43 @@ export function extractDomain(url) {
   }
 }
 
+function isHttpUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function invalidateFaviconCache() {
+  // Chrome uses the browser's built-in /_favicon/ database directly.
+}
+
 export function loadFavicon(imgElement, url, onFallback) {
   imgElement.draggable = false;
   imgElement.loading = 'lazy';
   imgElement.decoding = 'async';
 
-  if (failedUrls.has(url)) {
+  const triggerFallback = () => {
     if (onFallback) {
       onFallback();
     } else {
-      imgElement.src = 'icons/default-favicon.svg';
+      imgElement.src = DEFAULT_FAVICON_URL;
     }
+  };
+
+  if (!isHttpUrl(url) || failedUrls.has(url)) {
+    triggerFallback();
     return;
   }
 
   const chromeFaviconUrl = `chrome-extension://${chrome.runtime.id}/_favicon/?pageUrl=${encodeURIComponent(url)}&size=32`;
-  let googleFaviconUrl = null;
-  try {
-    const hostname = new URL(url).hostname;
-    googleFaviconUrl = `https://www.google.com/s2/favicons?domain=${hostname}&sz=32`;
-  } catch {
-    googleFaviconUrl = null;
-  }
-
-  const triggerFallback = () => {
-    failedUrls.add(url);
-    if (onFallback) {
-      onFallback();
-    } else {
-      imgElement.src = 'icons/default-favicon.svg';
-    }
-  };
 
   imgElement.onerror = () => {
-    if (googleFaviconUrl) {
-      imgElement.onerror = () => {
-        imgElement.onerror = null;
-        triggerFallback();
-      };
-      imgElement.src = googleFaviconUrl;
-    } else {
-      imgElement.onerror = null;
-      triggerFallback();
-    }
+    imgElement.onerror = null;
+    failedUrls.add(url);
+    triggerFallback();
   };
 
   imgElement.src = chromeFaviconUrl;

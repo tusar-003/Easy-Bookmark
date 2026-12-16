@@ -1267,6 +1267,23 @@ body.selection-mode .bookmark-item.selected {
   gap: 10px;
 }
 
+.group-expanded-content .bookmark-tooltip {
+  display: none;
+}
+
+.group-floating-tooltip {
+  position: fixed;
+  bottom: auto;
+  z-index: 950;
+  transform: translate(-50%, calc(-100% + 3px));
+}
+
+.group-floating-tooltip.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, -100%);
+}
+
 /* ===========================
    Context Menus
    =========================== */

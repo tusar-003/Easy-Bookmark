@@ -1,5 +1,7 @@
 import { storage } from './api.js';
 
+const browserAPI = typeof browser !== 'undefined' ? browser : chrome;
+
 const PALETTES = new Set([
   'natural',
   'monochrome',
@@ -51,6 +53,15 @@ export function initSettings({ state, el, ui, onToggleNewTab, onResetOrder }) {
     });
   }
 
+  async function syncTabPermissionToggle() {
+    if (!el.toggleTabIcons || !browserAPI.permissions) return;
+    try {
+      el.toggleTabIcons.checked = await browserAPI.permissions.contains({ permissions: ['tabs'] });
+    } catch {
+      el.toggleTabIcons.checked = false;
+    }
+  }
+
   async function loadPreferences() {
     const result = await storage.get([
       'theme',
@@ -67,10 +78,12 @@ export function initSettings({ state, el, ui, onToggleNewTab, onResetOrder }) {
     state.showMostVisited = result.showMostVisited !== false;
     state.openInNewTab = result.openInNewTab === true;
     applyPreferencesUi();
+    await syncTabPermissionToggle();
   }
 
   function openSettings() {
     ui.closeContextMenus();
+    syncTabPermissionToggle();
     el.settingsDrawer.classList.add('open');
     el.settingsBackdrop.classList.add('open');
     el.settingsDrawer.setAttribute('aria-hidden', 'false');
@@ -143,6 +156,25 @@ export function initSettings({ state, el, ui, onToggleNewTab, onResetOrder }) {
     applyPreferencesUi();
     storage.set({ openInNewTab: state.openInNewTab });
     onToggleNewTab();
+  });
+
+  el.toggleTabIcons?.addEventListener('change', async () => {
+    if (!browserAPI.permissions) return;
+    const wantEnabled = el.toggleTabIcons.checked;
+    try {
+      if (wantEnabled) {
+        const granted = await browserAPI.permissions.request({ permissions: ['tabs'] });
+        el.toggleTabIcons.checked = granted;
+        ui.showToast(granted ? 'Auto-save missing icons enabled' : 'Permission not granted');
+      } else {
+        await browserAPI.permissions.remove({ permissions: ['tabs'] });
+        el.toggleTabIcons.checked = false;
+        ui.showToast('Auto-save missing icons disabled');
+      }
+    } catch {
+      await syncTabPermissionToggle();
+      ui.showToast('Could not update setting');
+    }
   });
 
   el.exportBookmarksBtn.addEventListener('click', () => {

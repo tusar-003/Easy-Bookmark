@@ -1,4 +1,4 @@
-import { storage, topSites, history, bookmarks, extractDomain } from './api.js';
+import { storage, topSites, history, bookmarks, extractDomain, invalidateFaviconCache } from './api.js';
 
 function sortBySavedOrder(items, savedOrder) {
   if (!savedOrder || savedOrder.length === 0) return;
@@ -359,6 +359,44 @@ export function createBookmarksController({ state, el, ui, dnd }) {
 
     expanded.append(header, content);
     overlay.appendChild(expanded);
+
+    const tooltip = document.createElement('div');
+    tooltip.className = 'bookmark-tooltip group-floating-tooltip';
+    overlay.appendChild(tooltip);
+
+    const hideGroupTooltip = () => {
+      tooltip.classList.remove('visible');
+    };
+
+    content.addEventListener('mouseover', (e) => {
+      if (state.isEditMode) return;
+      const item = e.target.closest('.bookmark-item');
+      if (!item || !content.contains(item)) return;
+      const text = item.querySelector('.bookmark-tooltip')?.textContent?.trim();
+      if (!text) return;
+
+      tooltip.textContent = text;
+      const rect = item.getBoundingClientRect();
+      const halfWidth = tooltip.offsetWidth / 2;
+      const centerX = Math.max(
+        halfWidth + 8,
+        Math.min(rect.left + rect.width / 2, window.innerWidth - halfWidth - 8),
+      );
+      tooltip.style.left = `${centerX}px`;
+      tooltip.style.top = `${rect.top - 6}px`;
+      tooltip.classList.add('visible');
+    });
+
+    content.addEventListener('mouseout', (e) => {
+      const fromItem = e.target.closest('.bookmark-item');
+      const toItem = e.relatedTarget?.closest?.('.bookmark-item');
+      if (fromItem && fromItem !== toItem) {
+        hideGroupTooltip();
+      }
+    });
+
+    content.addEventListener('scroll', hideGroupTooltip, { passive: true });
+
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) closeGroupOverlay();
     });
@@ -376,6 +414,7 @@ export function createBookmarksController({ state, el, ui, dnd }) {
 
     const titleEl = document.querySelector('#groupOverlay .group-expanded-title');
     const contentEl = document.querySelector('#groupOverlay .group-expanded-content');
+    document.querySelector('#groupOverlay .group-floating-tooltip')?.classList.remove('visible');
     if (titleEl) titleEl.textContent = group.name;
     if (contentEl) populateExpandedContent(group, contentEl);
   }
@@ -619,6 +658,9 @@ export function createBookmarksController({ state, el, ui, dnd }) {
         const urlChanged = target.url !== newUrl;
         target.title = newTitle;
         target.url = newUrl;
+        if (urlChanged) {
+          invalidateFaviconCache(newUrl);
+        }
 
         const nodes = document.querySelectorAll(`.bookmark-item[data-id="${CSS.escape(bookmarkId)}"]`);
         nodes.forEach((node) => {

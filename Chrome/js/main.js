@@ -1,4 +1,4 @@
-import { bookmarks, extractDomain } from './api.js';
+import { bookmarks, extractDomain, invalidateFaviconCache } from './api.js';
 import { createDragDropController } from './dragDrop.js';
 import { createUi } from './ui.js';
 import { initSettings } from './settings.js';
@@ -432,6 +432,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const title = el.bookmarkTitle.value.trim() || extractDomain(url);
 
     const created = await bookmarks.create({ title, url });
+    invalidateFaviconCache(url);
     bookmarksCtrl.addBookmarkLocal({ id: created.id, title, url, folder: '' });
     ui.closeModal(el.addBookmarkModal);
     ui.showToast('Bookmark added');
@@ -474,6 +475,7 @@ document.addEventListener('DOMContentLoaded', () => {
       for (const link of links) {
         try {
           await bookmarks.create({ url: link.url, title: link.title || extractDomain(link.url) });
+          invalidateFaviconCache(link.url);
           addedCount++;
         } catch (err) {
           console.error('Failed to add bookmark:', link.url, err);

@@ -9,7 +9,7 @@ A clean, minimal browser extension that turns your new tab page into an organize
 
 ## Features
 
-- **Full-Width Tile Grid**: Flat, minimal tiles with favicons, truncated titles, hover tooltips, and monogram letter fallbacks
+- **Full-Width Tile Grid**: Flat, minimal tiles with favicons, truncated titles, hover tooltips, and default gray globe fallbacks
 - **Most Visited Sites**: Quick access to up to 12 frequently visited websites with custom names and removal support (can be toggled on/off in Settings)
 - **Bookmark Groups**:
   - Enter Edit Mode and drop one bookmark onto another to create a group, or onto an existing group to add it
@@ -58,7 +58,7 @@ A clean, minimal browser extension that turns your new tab page into an organize
 
 ```text
 Easy Bookmark/
-├── Chrome/                   # Chrome Manifest V3 (v2.0)
+├── Chrome/                   # Chrome Manifest V3 (v2.1)
 │   ├── manifest.json
 │   ├── background.js
 │   ├── newtab.html
@@ -72,7 +72,7 @@ Easy Bookmark/
 │       ├── settings.js
 │       └── ui.js
 │
-├── Firefox/                  # Firefox Manifest V2 (v2.0)
+├── Firefox/                  # Firefox Manifest V2 (v2.1)
 │   ├── manifest.json
 │   ├── background.js
 │   ├── newtab.html

@@ -1,9 +1,10 @@
 {
   "manifest_version": 2,
   "name": "Easy Bookmarks",
-  "version": "2.0",
+  "version": "2.1",
   "description": "Display all bookmarks as icons on new tab page",
   "permissions": ["bookmarks", "storage", "topSites", "history"],
+  "optional_permissions": ["tabs"],
   "background": {
     "scripts": ["background.js"],
     "persistent": false
