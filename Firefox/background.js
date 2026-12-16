@@ -3,11 +3,20 @@ const browserAPI = typeof browser !== 'undefined' ? browser : chrome;
 const FAVICON_CACHE_KEY = 'faviconCache';
 const MAX_CACHE_ENTRIES = 1000;
 const MAX_DATA_URL_LENGTH = 65536;
+const RESIZE_TARGET_PX = 64;
+const REDIRECT_WINDOW_MS = 60_000;
+const CLICK_MATCH_WINDOW_MS = 15_000;
 
 let trackedHostsPromise = null;
 let pendingWrites = new Map();
 let writeQueue = Promise.resolve();
 let flushScheduled = false;
+
+// Tracks origin redirects per tab (e.g. chat.qwenlm.ai -> chat.qwen.ai).
+const tabNavState = new Map();
+const recentClicksByOpener = new Map();
+const recentChildTabsByOpener = new Map();
+let lastAnyClick = null;
 
 function parseHttpUrl(rawUrl) {
   try {
@@ -22,15 +31,59 @@ function parseHttpUrl(rawUrl) {
   }
 }
 
-function isStorableFaviconUrl(favIconUrl) {
-  if (typeof favIconUrl !== 'string' || !favIconUrl) return false;
+function resizeDataUrl(dataUrl) {
+  return new Promise((resolve) => {
+    if (typeof document === 'undefined') {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    let settled = false;
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      img.onload = null;
+      img.onerror = null;
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => finish(null), 3000);
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = RESIZE_TARGET_PX;
+        canvas.height = RESIZE_TARGET_PX;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          finish(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, RESIZE_TARGET_PX, RESIZE_TARGET_PX);
+        const scaled = canvas.toDataURL('image/png');
+        finish(scaled.length <= MAX_DATA_URL_LENGTH ? scaled : null);
+      } catch {
+        finish(null);
+      }
+    };
+    img.onerror = () => finish(null);
+    img.src = dataUrl;
+  });
+}
+
+async function normalizeFaviconUrl(favIconUrl) {
+  if (typeof favIconUrl !== 'string' || !favIconUrl) return null;
   if (favIconUrl.startsWith('https://') || favIconUrl.startsWith('http://')) {
-    return true;
+    return favIconUrl;
   }
   if (favIconUrl.startsWith('data:image/')) {
-    return favIconUrl.length <= MAX_DATA_URL_LENGTH;
+    if (favIconUrl.length <= MAX_DATA_URL_LENGTH) {
+      return favIconUrl;
+    }
+    return resizeDataUrl(favIconUrl);
   }
-  return false;
+  return null;
 }
 
 function getHostKey(hostname) {
@@ -84,6 +137,25 @@ function getTrackedHostsMap() {
 
 function invalidateTrackedHosts() {
   trackedHostsPromise = null;
+}
+
+function setTabPendingOrigins(tabId, origins) {
+  if (!tabId || !origins || origins.size === 0) return;
+  tabNavState.set(tabId, {
+    origins: new Set(origins),
+    completed: false,
+    expiresAt: Date.now() + REDIRECT_WINDOW_MS,
+  });
+}
+
+function getValidTabPendingOrigins(tabId) {
+  const nav = tabNavState.get(tabId);
+  if (!nav) return null;
+  if (Date.now() > nav.expiresAt) {
+    tabNavState.delete(tabId);
+    return null;
+  }
+  return nav.origins;
 }
 
 function pruneCacheObject(cache) {
@@ -145,27 +217,34 @@ async function hasTabsPermission() {
 }
 
 async function captureTabFavicon(tab) {
-  if (!tab?.url || !isStorableFaviconUrl(tab.favIconUrl)) return;
+  if (!tab?.url || !tab?.favIconUrl) return;
   const parsed = parseHttpUrl(tab.url);
   if (!parsed) return;
 
   const hostToOrigins = await getTrackedHostsMap();
-  const matchedOrigins = hostToOrigins.get(getHostKey(parsed.hostname));
-  if (!matchedOrigins || matchedOrigins.size === 0) return;
+  const directMatches = hostToOrigins.get(getHostKey(parsed.hostname));
+  const redirectMatches = tab.id ? getValidTabPendingOrigins(tab.id) : null;
 
-  const now = Date.now();
+  if ((!directMatches || directMatches.size === 0) && (!redirectMatches || redirectMatches.size === 0)) {
+    return;
+  }
+
+  const normalizedFavicon = await normalizeFaviconUrl(tab.favIconUrl);
+  if (!normalizedFavicon) return;
+
   const entry = {
     status: 'ok',
-    url: tab.favIconUrl,
+    url: normalizedFavicon,
     source: 'tab',
-    updatedAt: now,
+    updatedAt: Date.now(),
   };
 
   pendingWrites.set(parsed.origin, entry);
-  for (const bookmarkedOrigin of matchedOrigins) {
-    if (!pendingWrites.has(bookmarkedOrigin)) {
-      pendingWrites.set(bookmarkedOrigin, entry);
-    }
+  for (const origin of directMatches || []) {
+    pendingWrites.set(origin, entry);
+  }
+  for (const origin of redirectMatches || []) {
+    pendingWrites.set(origin, entry);
   }
   scheduleFlush();
 }
@@ -203,8 +282,91 @@ if (browserAPI.permissions?.onAdded) {
   });
 }
 
-browserAPI.tabs?.onUpdated?.addListener(async (_tabId, changeInfo, tab) => {
-  if (!changeInfo.favIconUrl && changeInfo.status !== 'complete') return;
+browserAPI.runtime.onMessage.addListener((message, sender) => {
+  if (message?.type !== 'bookmarkNavigation' || !message.url) return;
+  const parsed = parseHttpUrl(message.url);
+  if (!parsed) return;
+
+  const openerTabId = sender?.tab?.id;
+  const origins = new Set([parsed.origin]);
+  if (!openerTabId) return;
+
+  const now = Date.now();
+  // If a child tab was just opened right before the message arrived, attach directly.
+  const recentChild = recentChildTabsByOpener.get(openerTabId);
+  if (recentChild && now - recentChild.createdAt <= 1500) {
+    recentChildTabsByOpener.delete(openerTabId);
+    setTabPendingOrigins(recentChild.tabId, origins);
+    return;
+  }
+
+  recentClicksByOpener.set(openerTabId, {
+    origins,
+    expiresAt: now + CLICK_MATCH_WINDOW_MS,
+  });
+  lastAnyClick = { origins, expiresAt: now + 3000 };
+
+  if (message.sameTab) {
+    setTabPendingOrigins(openerTabId, origins);
+  }
+});
+
+browserAPI.tabs?.onCreated?.addListener((tab) => {
+  if (!tab?.id) return;
+  const now = Date.now();
+  const pendingClick = tab.openerTabId ? recentClicksByOpener.get(tab.openerTabId) : null;
+  if (pendingClick && now <= pendingClick.expiresAt) {
+    recentClicksByOpener.delete(tab.openerTabId);
+    lastAnyClick = null;
+    setTabPendingOrigins(tab.id, pendingClick.origins);
+  } else if (!tab.openerTabId && lastAnyClick && now <= lastAnyClick.expiresAt) {
+    setTabPendingOrigins(tab.id, lastAnyClick.origins);
+    lastAnyClick = null;
+  } else if (tab.openerTabId) {
+    recentChildTabsByOpener.set(tab.openerTabId, {
+      tabId: tab.id,
+      createdAt: now,
+    });
+  }
+});
+
+browserAPI.tabs?.onRemoved?.addListener((tabId) => {
+  tabNavState.delete(tabId);
+  recentClicksByOpener.delete(tabId);
+  recentChildTabsByOpener.delete(tabId);
+});
+
+browserAPI.tabs?.onUpdated?.addListener(async (tabId, changeInfo, tab) => {
   if (!(await hasTabsPermission())) return;
+
+  if (changeInfo.url) {
+    const parsed = parseHttpUrl(changeInfo.url);
+    if (parsed) {
+      const hostToOrigins = await getTrackedHostsMap();
+      const matchedOrigins = hostToOrigins.get(getHostKey(parsed.hostname));
+      if (matchedOrigins && matchedOrigins.size > 0) {
+        const existing = tabNavState.get(tabId);
+        if (existing && !existing.completed && Date.now() <= existing.expiresAt) {
+          matchedOrigins.forEach((origin) => existing.origins.add(origin));
+        } else {
+          setTabPendingOrigins(tabId, matchedOrigins);
+        }
+      } else {
+        const existing = tabNavState.get(tabId);
+        if (!existing || existing.completed || Date.now() > existing.expiresAt) {
+          tabNavState.delete(tabId);
+        }
+      }
+    } else {
+      tabNavState.delete(tabId);
+    }
+  }
+
+  if (changeInfo.status === 'complete') {
+    const nav = tabNavState.get(tabId);
+    if (nav) nav.completed = true;
+  }
+
+  if (!changeInfo.favIconUrl && changeInfo.status !== 'complete') return;
   await captureTabFavicon(tab);
 });

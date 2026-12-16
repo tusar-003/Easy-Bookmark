@@ -72,7 +72,7 @@ Easy Bookmark/
 │       ├── settings.js
 │       └── ui.js
 │
-├── Firefox/                  # Firefox Manifest V2 (v2.1)
+├── Firefox/                  # Firefox Manifest V2 (v2.1.1)
 │   ├── manifest.json
 │   ├── background.js
 │   ├── newtab.html

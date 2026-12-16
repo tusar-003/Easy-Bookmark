@@ -150,6 +150,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // --- Delegated Tile Interactions ---
 
+  function notifyBookmarkNavigation(url, sameTab) {
+    const runtime = (typeof browser !== 'undefined' ? browser : chrome)?.runtime;
+    if (!url || !runtime?.sendMessage) return;
+    try {
+      Promise.resolve(runtime.sendMessage({ type: 'bookmarkNavigation', url, sameTab })).catch(() => {});
+    } catch {
+      // Ignore messaging failures if background page is unavailable.
+    }
+  }
+
   document.addEventListener('click', (e) => {
     const bookmarkEl = e.target.closest('.bookmark-item');
     if (bookmarkEl) {
@@ -158,13 +168,21 @@ document.addEventListener('DOMContentLoaded', () => {
         bookmarksCtrl.toggleBookmarkSelection(bookmarkEl.dataset.id, bookmarkEl, e);
       } else if (state.isEditMode) {
         e.preventDefault();
+      } else {
+        const sameTab = !state.openInNewTab && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+        notifyBookmarkNavigation(bookmarkEl.href, sameTab);
       }
       return;
     }
 
     const mvEl = e.target.closest('.most-visited-item');
-    if (mvEl && (state.isEditMode || state.isSelectionMode)) {
-      e.preventDefault();
+    if (mvEl) {
+      if (state.isEditMode || state.isSelectionMode) {
+        e.preventDefault();
+      } else {
+        const sameTab = !state.openInNewTab && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+        notifyBookmarkNavigation(mvEl.href, sameTab);
+      }
       return;
     }
 
@@ -286,9 +304,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // --- Context Menu Actions ---
 
+  document.addEventListener('auxclick', (e) => {
+    if (e.button !== 1 || state.isEditMode || state.isSelectionMode) return;
+    const tile = e.target.closest('.bookmark-item, .most-visited-item');
+    if (tile?.href) {
+      notifyBookmarkNavigation(tile.href, false);
+    }
+  });
+
   el.contextMenuOpenTab.addEventListener('click', () => {
     const url = state.contextTarget?.data?.url;
-    if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    if (url) {
+      notifyBookmarkNavigation(url, false);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
     ui.closeContextMenus();
   });
 
